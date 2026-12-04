@@ -28,11 +28,16 @@ const DEFAULT_SPEED = 60;
 
 /**
  * How much of the text shows. `Whole` shows all of it. `Typing` is one pass of typing, started by
- * the reveal cue `cue`, and `typed` counts the units shown so far.
+ * the reveal cue `cue` at `perSecond` characters a second, and `typed` counts the units shown so far.
  */
 type Progress =
   | { readonly _tag: "Whole" }
-  | { readonly _tag: "Typing"; readonly cue: number; readonly typed: number };
+  | {
+      readonly _tag: "Typing";
+      readonly cue: number;
+      readonly perSecond: number;
+      readonly typed: number;
+    };
 
 /** One value, so setting the text whole when it already is leaves React nothing to render. */
 const WHOLE: Progress = { _tag: "Whole" };
@@ -46,19 +51,20 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
  * It types when a forward move reveals its `<Step>`, or, for one outside any `<Step>`, when a
  * forward move or the deck's first load opens the slide at its first step. A slide reached
  * backward, or a step reached through the address, shows the text whole. Text and plain HTML
- * elements type a character at a time; a component, such as a Fuse `Badge`, or an empty element
- * such as `<img>`, appears whole when the typing reaches it. The untyped rest keeps its place,
- * hidden, so the layout never moves and focus and assistive technology skip it; the text is busy
- * until it is typed. An unusable speed and reduced motion show the text whole.
+ * elements type a character at a time; a component, such as a Fuse `Badge`, an empty element such
+ * as `<img>`, or an element whose content is not flowed text, such as `<svg>` or `<textarea>`,
+ * appears whole when the typing reaches it. The untyped rest keeps its place, hidden and inert, so
+ * the layout never moves and focus and assistive technology skip it; the text is busy until it is
+ * typed. An unusable speed and reduced motion show the text whole, and turning either on while it
+ * types finishes the pass.
  */
 export function Typewriter({ speed = DEFAULT_SPEED, className, children }: TypewriterProps) {
   const visible = useStepVisible();
   const ordinal = useStepOrdinal();
   const cue = use(RevealCues);
   const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, prefersReducedMotion, () => false);
-  // MDX passes an attribute written as speed="40" as a string, so read it as a number here.
-  const parsed = Number(speed);
-  const perSecond = Number.isFinite(parsed) && parsed > 0 && !reducedMotion ? parsed : null;
+  const rate = rateOf(speed);
+  const perSecond = reducedMotion ? null : rate;
   const pieces = useMemo(() => parsePieces(children), [children]);
   const total = unitsIn(pieces);
 
@@ -73,32 +79,35 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
     seen.current = id;
     // A new cue for this text types it, and a hidden step shows it whole. Any other move, such as a
     // key press that reveals a later step while this text still types, finishes it, so two passages
-    // never type at once.
-    if (!visible || id !== previous) {
+    // never type at once. Typing that becomes unusable finishes the pass, so only a new cue types again.
+    if (!visible || id !== previous || perSecond === null) {
       setProgress(startedBy(cue, ordinal, visible, perSecond));
     }
   }, [cue, ordinal, visible, perSecond]);
 
-  const run = progress._tag === "Typing" ? progress.cue : null;
+  // A pass keeps the rate it started with, so a new speed applies from the next pass.
+  const run = progress._tag === "Typing" ? progress : null;
+  const runCue = run?.cue ?? null;
+  const runRate = run?.perSecond ?? null;
   useEffect(() => {
-    if (run === null || perSecond === null) {
+    if (runCue === null || runRate === null) {
       return undefined;
     }
     let frame = 0;
     let start: number | null = null;
     const tick = (now: number) => {
       start ??= now;
-      const typed = Math.floor(((now - start) * perSecond) / 1000);
+      const typed = Math.floor(((now - start) * runRate) / 1000);
       // A frame already queued when a key press finished the text, or a newer reveal restarted it,
       // belongs to an old pass, so it leaves the progress alone. The last unit ends the pass.
       setProgress((previous) => {
-        if (previous._tag !== "Typing" || previous.cue !== run) {
+        if (previous._tag !== "Typing" || previous.cue !== runCue) {
           return previous;
         }
         if (typed >= total) {
           return WHOLE;
         }
-        return previous.typed === typed ? previous : { _tag: "Typing", cue: run, typed };
+        return previous.typed === typed ? previous : { ...previous, typed };
       });
       if (typed < total) {
         frame = requestAnimationFrame(tick);
@@ -108,16 +117,27 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [run, total, perSecond]);
+  }, [runCue, runRate, total]);
 
   const shown = progress._tag === "Typing" && perSecond !== null ? progress.typed : total;
   const typing = shown < total;
   const root = useRef<HTMLSpanElement | null>(null);
   const caret = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
-    if (root.current !== null && caret.current !== null) {
-      placeCaret(root.current, caret.current);
+    const rootElement = root.current;
+    const caretElement = caret.current;
+    if (rootElement === null || caretElement === null) {
+      return undefined;
     }
+    const place = () => {
+      placeCaret(rootElement, caretElement);
+    };
+    place();
+    // A web font that loads after the caret is placed moves the text under it.
+    document.fonts.addEventListener("loadingdone", place);
+    return () => {
+      document.fonts.removeEventListener("loadingdone", place);
+    };
   }, [shown, pieces]);
 
   return (
@@ -132,6 +152,15 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
   );
 }
 
+/**
+ * The characters a second a `speed` prop asks for, or null for a speed that cannot type. MDX passes
+ * speed="40" as a string and a bare `speed` as `true`, so only a number or a numeric string counts.
+ */
+function rateOf(speed: AttributeValue): number | null {
+  const parsed = isText(speed) ? Number(speed) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 /** The progress a cue starts: a pass of typing when it cues this text's step, or the whole text. */
 function startedBy(
   cue: RevealCue | null,
@@ -140,7 +169,7 @@ function startedBy(
   perSecond: number | null
 ): Progress {
   return cue?.step === ordinal && visible && perSecond !== null
-    ? { _tag: "Typing", cue: cue.id, typed: 0 }
+    ? { _tag: "Typing", cue: cue.id, perSecond, typed: 0 }
     : WHOLE;
 }
 
@@ -157,23 +186,18 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Moves the caret onto the cut: the first untyped piece. The caret is out of flow and after the
- * text, so it never splits a run of text, which would change its shaping and so its wrapping. The
- * deck scales its canvas, so an offset measured on screen is divided by that scale.
+ * Moves the caret onto the cut: the first untyped piece that has a box. The caret is out of flow
+ * and after the text, so it never splits a run of text, which would change its shaping and so its
+ * wrapping. The deck scales its canvas, so an offset measured on screen is divided by that scale.
+ * With nothing left to measure, the caret hides.
  */
 function placeCaret(root: HTMLElement, caret: HTMLElement): void {
-  const cut = root.querySelector(".deck-typewriter-pending, [data-typewriter='untyped']");
-  if (cut === null) {
+  const found = cutOf(root);
+  caret.hidden = found === null;
+  if (found === null) {
     return;
   }
-  // A Range measures any cut: a pending run of text, an empty element, or a component's wrapper,
-  // which has no box of its own.
-  const range = document.createRange();
-  range.selectNode(cut);
-  const target = range.getClientRects()[0];
-  if (target === undefined) {
-    return;
-  }
+  const { cut, target } = found;
   const { color, fontSize } = getComputedStyle(cut.parentElement ?? root);
   caret.style.color = color;
   caret.style.fontSize = fontSize;
@@ -193,35 +217,104 @@ function placeCaret(root: HTMLElement, caret: HTMLElement): void {
 }
 
 /**
+ * The first untyped piece of this typewriter that has a box, and where it starts. Untyped text is
+ * measured at the logical start of its first character, which respects direction and alignment; an
+ * element or a component's wrapper is measured whole. A piece with no box, such as a component that
+ * renders nothing, is skipped.
+ */
+function cutOf(root: HTMLElement): { readonly cut: Element; readonly target: DOMRect } | null {
+  const range = document.createRange();
+  for (const cut of root.querySelectorAll("[data-typewriter-pending]")) {
+    if (cut.parentElement?.closest(".deck-typewriter") !== root) {
+      continue;
+    }
+    const text = cut.classList.contains("deck-typewriter-rest") ? cut.firstChild : null;
+    if (text === null) {
+      range.selectNode(cut);
+    } else {
+      range.setStart(text, 0);
+      range.collapse(true);
+    }
+    const target = range.getClientRects()[0];
+    if (target !== undefined) {
+      return { cut, target };
+    }
+  }
+  return null;
+}
+
+/**
  * The typing state Typewriter writes on a host element it has not finished: `untyped` before the
  * first character, `typing` while the cut is inside it. A finished element carries no state.
  */
 type TypingState = "untyped" | "typing";
 
 /** An element's props as Typewriter reads and writes them. */
-type ElementProps = { readonly children?: ReactNode; readonly "data-typewriter"?: TypingState };
+type ElementProps = {
+  readonly children?: ReactNode;
+  readonly inert?: boolean;
+  readonly "data-typewriter"?: TypingState;
+  /** Marks each untyped piece the walk renders, in document order, for the caret to find. */
+  readonly "data-typewriter-pending"?: "";
+};
 
 /**
- * A slide's children, parsed once into what typing needs: text split into graphemes, elements
- * Typewriter walks into, empty host elements and atoms that appear whole.
+ * A slide's children, parsed once into what typing needs: text split into graphemes, host elements
+ * Typewriter walks into, host elements that appear whole, and atoms. `key` is the child's React
+ * key, so a reordered child keeps its state; a run of text has none.
  */
-type Piece =
+type Piece = { readonly key: string | null } & (
   | { readonly _tag: "Text"; readonly graphemes: readonly string[] }
   | { readonly _tag: "Atom"; readonly node: ReactNode }
-  | { readonly _tag: "Empty"; readonly element: ReactElement<ElementProps> }
+  | { readonly _tag: "Opaque"; readonly element: ReactElement<ElementProps> }
   | {
       readonly _tag: "Element";
-      /** A host element takes the `data-typewriter` state; a fragment has no attributes. */
-      readonly kind: "host" | "fragment";
       readonly element: ReactElement<ElementProps>;
       readonly pieces: readonly Piece[];
       readonly units: number;
-    };
+    }
+);
+
+/**
+ * Host elements whose children are not flowed HTML text, so typing them would change what they
+ * hold or how they measure. They appear whole, their children untouched.
+ */
+const OPAQUE = new Set([
+  "svg",
+  "math",
+  "textarea",
+  "select",
+  "option",
+  "title",
+  "script",
+  "style",
+  "template",
+]);
+
+/** What MDX may pass as a child or an attribute, since it does not check a component's prop types. */
+type AttributeValue = ReactNode | symbol;
 
 /** Text as MDX passes it through: a string or a number. */
-function isText(node: ReactNode): node is string | number {
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- MDX passes text through untyped, as a string or a number
+function isText(node: AttributeValue): node is string | number {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- MDX passes text and attribute values through untyped
   return typeof node === "string" || typeof node === "number";
+}
+
+/** A child and its normalized React key. */
+type Keyed = { readonly key: string | null; readonly node: ReactNode };
+
+/**
+ * The children with every fragment's children spliced in where it stands, since a fragment adds no
+ * element. A spliced child's key is prefixed with its fragment's, so it stays unique.
+ */
+function flatten(node: ReactNode, prefix: string): readonly Keyed[] {
+  return Children.toArray(node).flatMap((child): readonly Keyed[] => {
+    if (!isValidElement<ElementProps>(child)) {
+      return [{ key: null, node: child }];
+    }
+    const key = `${prefix}${child.key ?? ""}`;
+    return child.type === Fragment ? flatten(child.props.children, `${key}/`) : [{ key, node: child }];
+  });
 }
 
 /**
@@ -229,33 +322,32 @@ function isText(node: ReactNode): node is string | number {
  * two of them, such as a letter and its accent, types as one.
  */
 function parsePieces(node: ReactNode): readonly Piece[] {
-  const runs = Children.toArray(node).reduce<readonly ReactNode[]>((all, child) => {
+  const runs = flatten(node, "").reduce<readonly Keyed[]>((all, child) => {
     const last = all.at(-1);
-    return isText(child) && isText(last)
-      ? [...all.slice(0, -1), `${String(last)}${String(child)}`]
+    return isText(child.node) && isText(last?.node)
+      ? [...all.slice(0, -1), { key: null, node: `${String(last.node)}${String(child.node)}` }]
       : [...all, child];
   }, []);
   return runs.map(parsePiece).filter((piece) => piece._tag !== "Text" || piece.graphemes.length > 0);
 }
 
 /**
- * A host element or a fragment with content is walked, so its text types a character at a time.
- * An empty host element, such as `<br />`, is one unit that carries the typing state. A component
- * or anything else is one atom.
+ * A host element with flowed content is walked, so its text types a character at a time. An empty
+ * host element, such as `<br />`, or one in `OPAQUE` is one unit that carries the typing state. A
+ * component or anything else is one atom.
  */
-function parsePiece(node: ReactNode): Piece {
-  if (isValidElement<ElementProps>(node)) {
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React types an HTML element by its tag name; a component's or a Fragment's type is not a string
-    const kind = typeof node.type === "string" ? "host" : node.type === Fragment ? "fragment" : null;
-    const pieces = kind === null ? [] : parsePieces(node.props.children);
-    if (kind === "host" && pieces.length === 0) {
-      return { _tag: "Empty", element: node };
-    }
-    return kind === null || pieces.length === 0
-      ? { _tag: "Atom", node }
-      : { _tag: "Element", kind, element: node, pieces, units: unitsIn(pieces) };
+function parsePiece({ key, node }: Keyed): Piece {
+  if (isText(node)) {
+    return { key, _tag: "Text", graphemes: graphemesOf(String(node)) };
   }
-  return isText(node) ? { _tag: "Text", graphemes: graphemesOf(String(node)) } : { _tag: "Atom", node };
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React types an HTML element by its tag name; a component's type is not a string
+  if (!isValidElement<ElementProps>(node) || typeof node.type !== "string") {
+    return { key, _tag: "Atom", node };
+  }
+  const pieces = OPAQUE.has(node.type) ? [] : parsePieces(node.props.children);
+  return pieces.length === 0
+    ? { key, _tag: "Opaque", element: node }
+    : { key, _tag: "Element", element: node, pieces, units: unitsIn(pieces) };
 }
 
 /** Splits text into graphemes, or into code points where the browser has no `Intl.Segmenter`. */
@@ -270,7 +362,7 @@ function graphemesOf(text: string): readonly string[] {
   );
 }
 
-/** How many typing units the pieces hold: one per grapheme, one per empty element, and one per atom. */
+/** How many typing units the pieces hold: one per grapheme, one per opaque element, and one per atom. */
 function unitsIn(pieces: readonly Piece[]): number {
   return pieces.reduce((sum, piece) => sum + unitsOf(piece), 0);
 }
@@ -280,7 +372,7 @@ function unitsOf(piece: Piece): number {
     case "Text":
       return piece.graphemes.length;
     case "Atom":
-    case "Empty":
+    case "Opaque":
       return 1;
     case "Element":
       return piece.units;
@@ -289,13 +381,15 @@ function unitsOf(piece: Piece): number {
 
 /**
  * The pieces with their first `budget` units shown and the rest hidden in place. Every state
- * renders the same tree, so React never remounts a component as the typing reaches it. The walk is
- * one pass in document order, so its mutable count stays inside this call.
+ * renders the same tree, so React never remounts a component as the typing reaches it. An unreached
+ * element is inert as well as hidden, so a descendant that makes itself visible still takes no
+ * focus; an element's own `inert` survives once it is reached. The walk is one pass in document
+ * order, so its mutable count stays inside this call.
  */
 function typedPrefix(pieces: readonly Piece[], budget: number): ReactNode {
   let left = budget;
 
-  // An element is always walked into, never hidden whole, so the cut lands inside its text.
+  // An element with flowed content is walked into, never hidden whole, so the cut lands inside its text.
   const render = (piece: Piece): ReactNode => {
     switch (piece._tag) {
       case "Text": {
@@ -308,7 +402,9 @@ function typedPrefix(pieces: readonly Piece[], budget: number): ReactNode {
         ) : (
           <>
             {shown}
-            <span className="deck-typewriter-pending">{rest}</span>
+            <span className="deck-typewriter-pending deck-typewriter-rest" data-typewriter-pending="">
+              {rest}
+            </span>
           </>
         );
       }
@@ -316,26 +412,36 @@ function typedPrefix(pieces: readonly Piece[], budget: number): ReactNode {
         // An atom keeps one wrapper whether the cut has reached it or not, so React never remounts it.
         const reached = left > 0;
         left -= reached ? 1 : 0;
-        return (
-          <span className={reached ? "deck-typewriter-atom" : "deck-typewriter-atom deck-typewriter-pending"}>
+        return reached ? (
+          <span className="deck-typewriter-atom">{piece.node}</span>
+        ) : (
+          <span className="deck-typewriter-atom deck-typewriter-pending" inert data-typewriter-pending="">
             {piece.node}
           </span>
         );
       }
-      case "Empty": {
-        // No children argument, so a void element such as <img> keeps none.
+      case "Opaque": {
+        // No children argument, so the element keeps its own, and a void element such as <img> none.
         const reached = left > 0;
         left -= reached ? 1 : 0;
-        return reached ? piece.element : cloneElement(piece.element, { "data-typewriter": "untyped" });
+        return reached
+          ? piece.element
+          : cloneElement(piece.element, {
+              "data-typewriter": "untyped",
+              "data-typewriter-pending": "",
+              inert: true,
+            });
       }
       case "Element": {
         const reached = left;
         const children = renderAll(piece.pieces);
-        const state: TypingState | null =
-          piece.kind !== "host" ? null : reached === 0 ? "untyped" : reached < piece.units ? "typing" : null;
         return cloneElement(
           piece.element,
-          state === null ? undefined : { "data-typewriter": state },
+          reached === 0
+            ? { "data-typewriter": "untyped", inert: true }
+            : reached < piece.units
+              ? { "data-typewriter": "typing" }
+              : undefined,
           children
         );
       }
@@ -343,7 +449,7 @@ function typedPrefix(pieces: readonly Piece[], budget: number): ReactNode {
   };
 
   const renderAll = (all: readonly Piece[]): ReactNode =>
-    all.map((piece, index) => <Fragment key={index}>{render(piece)}</Fragment>);
+    all.map((piece, index) => <Fragment key={piece.key ?? index}>{render(piece)}</Fragment>);
 
   return renderAll(pieces);
 }

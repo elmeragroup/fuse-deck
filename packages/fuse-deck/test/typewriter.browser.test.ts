@@ -21,6 +21,40 @@ function shownText(typewriter: Locator): Promise<string> {
   });
 }
 
+/** Clicks an element in the page, which a paused clock cannot hold back. */
+function click(target: Locator): Promise<void> {
+  return target.evaluate((element) => {
+    if (element instanceof HTMLElement) {
+      element.click();
+    }
+  });
+}
+
+/**
+ * Where the caret's left edge is, and where the first untyped character starts: a collapsed range
+ * at the start of the first text node inside a hidden rest.
+ */
+function caretAndCut(typewriter: Locator): Promise<{ readonly caret: number; readonly cut: number }> {
+  return typewriter.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.textContent !== "" && node.parentElement?.closest(".deck-typewriter-pending") !== null
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP,
+    });
+    const text = walker.nextNode();
+    const range = document.createRange();
+    if (text !== null) {
+      range.setStart(text, 0);
+      range.collapse(true);
+    }
+    return {
+      caret: element.querySelector(".deck-typewriter-caret")?.getBoundingClientRect().left ?? Number.NaN,
+      cut: range.getClientRects()[0]?.left ?? Number.NaN,
+    };
+  });
+}
+
 const INSTALLED_AT = new Date("2026-01-01T00:00:00Z");
 
 /**
@@ -65,6 +99,19 @@ describe("<Typewriter> in a built deck", () => {
       "styled",
       "dynamic",
       "trailing",
+      "flexed",
+      "speeds",
+      "bare",
+      "symbolic",
+      "visible",
+      "centered",
+      "rtl",
+      "nothing",
+      "fragmented",
+      "emptied",
+      "textarea",
+      "drawn",
+      "keyed",
     ]) {
       fuseDeck(deckDir, ["slides", "add", id, "--layout", "content"]);
     }
@@ -243,6 +290,154 @@ describe("<Typewriter> in a built deck", () => {
     await writeFile(
       path.join(deckDir, "slides/trailing.mdx"),
       ["# Trailing", "", '<Typewriter speed={10}>Hi{""}</Typewriter>', ""].join("\n")
+    );
+
+    await writeFile(path.join(deckDir, "flexed.css"), ".flexed { display: flex; gap: 40px; }\n");
+    await writeFile(
+      path.join(deckDir, "slides/flexed.mdx"),
+      [
+        'import "../flexed.css";',
+        "",
+        "# Flexed",
+        "",
+        '<Typewriter className="flexed" speed={10}>ALPHABET<em className="witness">Next</em></Typewriter>',
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "components/Speeds.tsx"),
+      [
+        'import { useState } from "react";',
+        'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+        "",
+        "export function Speeds() {",
+        "  const [speed, setSpeed] = useState(10);",
+        "  return (",
+        "    <>",
+        "      <Typewriter speed={speed}>ABCDEFGHIJ</Typewriter>",
+        '      <button type="button" className="faster" onClick={() => setSpeed(20)}>Faster</button>',
+        '      <button type="button" className="stop" onClick={() => setSpeed(0)}>Stop</button>',
+        '      <button type="button" className="slower" onClick={() => setSpeed(10)}>Slower</button>',
+        "    </>",
+        "  );",
+        "}",
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/speeds.mdx"),
+      ['import { Speeds } from "../components/Speeds.tsx";', "", "# Speeds", "", "<Speeds />", ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/bare.mdx"),
+      ["# Bare", "", "<Typewriter speed>Whole on arrival</Typewriter>", ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/symbolic.mdx"),
+      ["# Symbolic", "", '<Typewriter speed={Symbol("fast")}>Whole on arrival</Typewriter>', ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "components/Shown.tsx"),
+      [
+        "export function Shown() {",
+        '  return <a href="#/after" className="shown" style={{ visibility: "visible" }}>Shown</a>;',
+        "}",
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/visible.mdx"),
+      [
+        'import { Shown } from "../components/Shown.tsx";',
+        "",
+        "# Visible",
+        "",
+        '<Typewriter speed={10}>Wait <Shown /> <a href="#/after" className="host" style={{ visibility: "visible" }}>Go</a> <span className="kept" inert>kept</span></Typewriter>',
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/centered.mdx"),
+      [
+        "# Centered",
+        "",
+        '<Typewriter speed={10}><p style={{ width: "480px", textAlign: "center" }}>Centered</p></Typewriter>',
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/rtl.mdx"),
+      ["# RTL", "", '<p dir="rtl"><Typewriter speed={10}>שלום עולם</Typewriter></p>', ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "components/Nothing.tsx"),
+      "export function Nothing() {\n  return null;\n}\n"
+    );
+    await writeFile(
+      path.join(deckDir, "slides/nothing.mdx"),
+      [
+        'import { Nothing } from "../components/Nothing.tsx";',
+        "",
+        "# Nothing",
+        "",
+        "<Typewriter speed={10}>AB<Nothing />CD</Typewriter>",
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/fragmented.mdx"),
+      ["# Fragmented", "", '<Typewriter speed={10}>{"🇳"}<>{"🇴"}</>!</Typewriter>', ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/emptied.mdx"),
+      ["# Emptied", "", "<Typewriter speed={10}>AB<></></Typewriter>", ""].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/textarea.mdx"),
+      [
+        "# Textarea",
+        "",
+        "<Typewriter speed={10}>Type: <textarea>Default response</textarea></Typewriter>",
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/drawn.mdx"),
+      [
+        "# Drawn",
+        "",
+        '<Typewriter speed={10}><svg width="300" height="100"><text x="0" y="60" fontSize="50">Text</text></svg></Typewriter>',
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "components/Keyed.tsx"),
+      [
+        'import { useState } from "react";',
+        'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+        "",
+        "function Item({ name }: { readonly name: string }) {",
+        "  const [count, setCount] = useState(0);",
+        '  return <button type="button" className="item" onClick={() => setCount(count + 1)}>{`${name}:${String(count)}`}</button>;',
+        "}",
+        "",
+        "export function Keyed() {",
+        "  const [reversed, setReversed] = useState(false);",
+        "  return (",
+        "    <>",
+        "      <Typewriter speed={0}>",
+        '        {(reversed ? ["B", "A"] : ["A", "B"]).map((name) => <Item key={name} name={name} />)}',
+        "      </Typewriter>",
+        '      <button type="button" className="reverse" onClick={() => setReversed(!reversed)}>Reverse</button>',
+        "    </>",
+        "  );",
+        "}",
+        "",
+      ].join("\n")
+    );
+    await writeFile(
+      path.join(deckDir, "slides/keyed.mdx"),
+      ['import { Keyed } from "../components/Keyed.tsx";', "", "# Keyed", "", "<Keyed />", ""].join("\n")
     );
 
     fuseDeck(deckDir, ["check", "--json"]);
@@ -651,6 +846,219 @@ describe("<Typewriter> in a built deck", () => {
     await page.clock.runFor(2_000);
     expect(await shownText(typewriter)).toBe("Hi");
     expect(await typewriter.locator(".deck-typewriter-caret").count()).toBe(0);
+    await page.close();
+  });
+
+  it("keeps a flex sibling in place while the text before it types", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/flexed`);
+    const typewriter = page.locator(".deck-typewriter");
+    const witness = typewriter.locator(".witness");
+    await witness.waitFor({ state: "attached" });
+    const before = (await witness.boundingBox())?.x ?? Number.NaN;
+    // Text measures in fractional pixels as it splits; an untyped item of its own moves the sibling by its gap.
+    for (const step of [150, 300, 2_000]) {
+      await page.clock.runFor(step);
+      expect((await witness.boundingBox())?.x).toBeCloseTo(before, 1);
+    }
+    expect(await shownText(typewriter)).toBe("ALPHABETNext");
+    await page.close();
+  });
+
+  it("keeps the typed prefix on a speed change and finishes the pass for an unusable speed or reduced motion", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/speeds`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.waitFor({ state: "attached" });
+    await page.clock.runFor(350);
+    expect(await shownText(typewriter)).toBe("ABC");
+    await click(page.locator(".faster"));
+    await page.clock.runFor(48);
+    expect(await shownText(typewriter)).toMatch(/^ABC/);
+    await click(page.locator(".stop"));
+    await page.clock.runFor(48);
+    expect(await shownText(typewriter)).toBe("ABCDEFGHIJ");
+    expect(await typewriter.getAttribute("data-typing")).toBeNull();
+    await click(page.locator(".slower"));
+    await page.clock.runFor(48);
+    expect(await shownText(typewriter)).toBe("ABCDEFGHIJ");
+    expect(await typewriter.getAttribute("data-typing")).toBeNull();
+    await page.close();
+
+    const moved = await openPage();
+    await pauseClock(moved);
+    await moved.goto(`${site}#/opening`);
+    const opening = moved.locator(".deck-typewriter");
+    await opening.waitFor({ state: "attached" });
+    await moved.clock.runFor(350);
+    expect(await shownText(opening)).toBe("Typ");
+    await moved.emulateMedia({ reducedMotion: "reduce" });
+    await moved.locator(".deck-typewriter:not([data-typing])").waitFor({ state: "attached" });
+    // The page marks the media change, so the frames below run after the deck has seen it.
+    await moved.evaluate(() => {
+      matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
+        "change",
+        () => {
+          document.documentElement.dataset.motionRestored = "";
+        },
+        { once: true }
+      );
+    });
+    await moved.emulateMedia({ reducedMotion: "no-preference" });
+    await moved.locator("html[data-motion-restored]").waitFor({ state: "attached" });
+    await moved.clock.runFor(48);
+    expect(await shownText(opening)).toBe("Typed on open");
+    expect(await opening.getAttribute("data-typing")).toBeNull();
+    await moved.close();
+  });
+
+  it("shows the text whole for a bare speed attribute or a speed that is not a number or string", async () => {
+    for (const id of ["bare", "symbolic"]) {
+      const page = await openPage();
+      const errors: Array<string> = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await pauseClock(page);
+      await page.goto(`${site}#/${id}`);
+      const typewriter = page.locator(".deck-typewriter");
+      await typewriter.waitFor({ state: "attached" });
+      expect(await shownText(typewriter)).toBe("Whole on arrival");
+      expect(await typewriter.getAttribute("data-typing")).toBeNull();
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  it("keeps an unreached link out of the tab order even when it makes itself visible, and keeps an author's inert", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/visible`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.waitFor({ state: "attached" });
+    await page.clock.runFor(150);
+    expect(await shownText(typewriter)).toBe("W");
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".deck-typewriter") ?? null)).toBeNull();
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".deck-typewriter") ?? null)).toBeNull();
+
+    await page.clock.runFor(3_000);
+    expect(await shownText(typewriter)).toBe("Wait Shown Go kept");
+    expect(await typewriter.locator(".host").getAttribute("inert")).toBeNull();
+    expect(await typewriter.locator(".kept").getAttribute("inert")).toBe("");
+    await page.close();
+  });
+
+  it("puts the caret on the first untyped character in centred and right-to-left text and past a component with no box", async () => {
+    // The centred paragraph is measured before any character types, when the whole paragraph is
+    // untyped, and after the slide's web fonts have loaded and moved its text.
+    const centered = await openPage();
+    await pauseClock(centered);
+    await centered.goto(`${site}#/centered`);
+    const paragraph = centered.locator(".deck-typewriter");
+    await paragraph.locator(".deck-typewriter-caret").waitFor({ state: "attached" });
+    await centered.evaluate(() => document.fonts.ready.then(() => undefined));
+    const start = await caretAndCut(paragraph);
+    expect(Math.abs(start.caret - start.cut)).toBeLessThan(1);
+    await centered.close();
+
+    for (const id of ["rtl", "nothing"]) {
+      const page = await openPage();
+      await pauseClock(page);
+      await page.goto(`${site}#/${id}`);
+      const typewriter = page.locator(".deck-typewriter");
+      await typewriter.locator(".deck-typewriter-caret").waitFor({ state: "attached" });
+      await page.clock.runFor(250);
+      const { caret, cut } = await caretAndCut(typewriter);
+      expect(Math.abs(caret - cut), id).toBeLessThan(1);
+      await page.close();
+    }
+  });
+
+  it("types through fragments as if their children stood in their place", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/fragmented`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.waitFor({ state: "attached" });
+    await page.clock.runFor(150);
+    expect(await shownText(typewriter)).toBe("🇳🇴");
+    await page.close();
+
+    const emptied = await openPage();
+    await pauseClock(emptied);
+    await emptied.goto(`${site}#/emptied`);
+    const rest = emptied.locator(".deck-typewriter");
+    await rest.waitFor({ state: "attached" });
+    await emptied.clock.runFor(250);
+    expect(await shownText(rest)).toBe("AB");
+    expect(await rest.getAttribute("data-typing")).toBeNull();
+    await emptied.close();
+  });
+
+  it("reveals a textarea and an SVG whole, their content untouched", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/textarea`);
+    const textarea = page.locator(".deck-typewriter textarea");
+    await textarea.waitFor({ state: "attached" });
+    await page.clock.runFor(150);
+    expect(await textarea.getAttribute("data-typewriter")).toBe("untyped");
+    expect(await textarea.inputValue()).toBe("Default response");
+    await page.clock.runFor(2_000);
+    expect(await textarea.getAttribute("data-typewriter")).toBeNull();
+    expect(await textarea.inputValue()).toBe("Default response");
+    await page.close();
+
+    const drawn = await openPage();
+    await pauseClock(drawn);
+    await drawn.goto(`${site}#/drawn`);
+    const text = drawn.locator(".deck-typewriter svg text");
+    await text.waitFor({ state: "attached" });
+    const width = () =>
+      text.evaluate((element) =>
+        element instanceof SVGTextElement ? element.getComputedTextLength() : Number.NaN
+      );
+    const before = await width();
+    await drawn.clock.runFor(150);
+    expect(await width()).toBeCloseTo(before, 2);
+    await drawn.clock.runFor(2_000);
+    expect(await width()).toBeCloseTo(before, 2);
+    expect(await text.textContent()).toBe("Text");
+    await drawn.close();
+  });
+
+  it("types nothing again when a press is undone before its slide change commits", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/opening`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.waitFor({ state: "attached" });
+    await page.clock.runFor(2_000);
+    expect(await shownText(typewriter)).toBe("Typed on open");
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    });
+    await page.clock.runFor(100);
+    await at(page, "#/opening");
+    expect(await shownText(typewriter)).toBe("Typed on open");
+    expect(await typewriter.getAttribute("data-typing")).toBeNull();
+    await page.close();
+  });
+
+  it("keeps a keyed child's state when the children reorder", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/keyed`);
+    const items = page.locator(".deck-typewriter .item");
+    await items.first().waitFor({ state: "attached" });
+    await click(items.filter({ hasText: "A:0" }));
+    await items.filter({ hasText: "A:1" }).waitFor({ state: "attached" });
+    await click(page.locator(".reverse"));
+    await items.first().filter({ hasText: "B:" }).waitFor({ state: "attached" });
+    expect(await items.allTextContents()).toEqual(["B:0", "A:1"]);
     await page.close();
   });
 });

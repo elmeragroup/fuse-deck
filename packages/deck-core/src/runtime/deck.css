@@ -864,9 +864,10 @@ span.deck-step {
 }
 
 /*
- * <Typewriter>: the untyped rest keeps its place, hidden, so the text never reflows, and hidden
- * content takes no focus and assistive technology skips it. The caret is out of flow after the
- * text, placed on the cut by script, so it never splits a run of text and changes its wrapping.
+ * <Typewriter>: the untyped rest keeps its place, hidden, so the text never reflows, and the script
+ * makes an unreached element inert, so it takes no focus and assistive technology skips it. The
+ * caret is out of flow after the text, placed on the cut by script, so it never splits a run of
+ * text and changes its wrapping.
  * Typing is the step's entrance, so the step only fades and does not also travel or blur.
  */
 .deck-typewriter {
@@ -877,8 +878,12 @@ span.deck-step {
   visibility: hidden;
 }
 
-/* An atom's wrapper adds no box, so a component lays out the same hidden or typed. */
-.deck-typewriter-atom {
+/*
+ * An atom's wrapper and the untyped rest of a run of text add no box, so a component lays out the
+ * same hidden or typed, and a flex parent sees one run of text, not a typed and an untyped item.
+ */
+.deck-typewriter-atom,
+.deck-typewriter-rest {
   display: contents;
 }
 

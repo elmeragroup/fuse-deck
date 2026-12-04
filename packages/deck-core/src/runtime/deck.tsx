@@ -121,10 +121,11 @@ export function Deck({ deck }: { readonly deck: LoadedDeck }) {
       requestId: string | null = null,
       move: Move | null = null
     ) => {
-      const from = target.current;
       target.current = next;
       // Only a move through the deck cues a reveal; an address jump shows what it lands on whole.
-      const reveals = source === "navigation" && revealsNext(from, next, move);
+      // The cue compares with the committed position, not a queued one, so a press undone before
+      // its slide change commits cues nothing; presses faster than a commit may show text whole.
+      const reveals = source === "navigation" && revealsNext(committed.current, next, move);
       const cue = reveals ? { id: nextCue.current, step: next.step } : null;
       nextCue.current += reveals ? 1 : 0;
       if (next.slide === committed.current.slide) {
