@@ -879,8 +879,9 @@ span.deck-step {
 }
 
 /*
- * An atom's wrapper and the untyped rest of a run of text add no box, so a component lays out the
- * same hidden or typed, and a flex parent sees one run of text, not a typed and an untyped item.
+ * An atom's wrapper, which also carries `inert` for an SVG or MathML element, and the untyped rest
+ * of a run of text add no box, so a component lays out the same hidden or typed, and a flex parent
+ * sees one run of text, not a typed and an untyped item.
  */
 .deck-typewriter-atom,
 .deck-typewriter-rest {

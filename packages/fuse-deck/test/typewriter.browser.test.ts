@@ -65,6 +65,393 @@ function pauseClock(page: Page): Promise<void> {
   return page.clock.pauseAt(new Date(INSTALLED_AT.getTime() + 60_000));
 }
 
+/** A file the deck holds, by its path in the deck, and its lines. */
+type DeckFile = { readonly path: string; readonly lines: readonly string[] };
+
+/** A slide, by its id, and the lines of its MDX source. */
+type Slide = { readonly id: string; readonly lines: readonly string[] };
+
+/** The components and stylesheets the slides import. */
+const FILES: readonly DeckFile[] = [
+  {
+    path: "components/Tag.tsx",
+    lines: [
+      'import type { ReactNode } from "react";',
+      "",
+      "export function Tag({ children }: { readonly children: ReactNode }) {",
+      '  return <span className="tag">{children}</span>;',
+      "}",
+      "",
+    ],
+  },
+  {
+    path: "styled.css",
+    lines: [
+      ".highlight { background-color: rgb(255, 0, 0); }",
+      ".highlight[data-typewriter] { background-color: transparent; }",
+      "",
+    ],
+  },
+  {
+    path: "components/SpeedControl.tsx",
+    lines: [
+      'import { useState } from "react";',
+      'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+      "",
+      "export function SpeedControl() {",
+      "  const [speed, setSpeed] = useState(10);",
+      "  return (",
+      "    <>",
+      "      <Typewriter speed={speed}>AB</Typewriter>",
+      '      <button type="button" className="faster" onClick={() => setSpeed(20)}>Faster</button>',
+      "    </>",
+      "  );",
+      "}",
+      "",
+    ],
+  },
+  { path: "flexed.css", lines: [".flexed { display: flex; gap: 40px; }", ""] },
+  {
+    path: "components/Speeds.tsx",
+    lines: [
+      'import { useState } from "react";',
+      'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+      "",
+      "export function Speeds() {",
+      "  const [speed, setSpeed] = useState(10);",
+      "  return (",
+      "    <>",
+      "      <Typewriter speed={speed}>ABCDEFGHIJ</Typewriter>",
+      '      <button type="button" className="faster" onClick={() => setSpeed(20)}>Faster</button>',
+      '      <button type="button" className="stop" onClick={() => setSpeed(0)}>Stop</button>',
+      '      <button type="button" className="slower" onClick={() => setSpeed(10)}>Slower</button>',
+      "    </>",
+      "  );",
+      "}",
+      "",
+    ],
+  },
+  {
+    path: "components/Shown.tsx",
+    lines: [
+      "export function Shown() {",
+      '  return <a href="#/after" className="shown" style={{ visibility: "visible" }}>Shown</a>;',
+      "}",
+      "",
+    ],
+  },
+  { path: "components/Nothing.tsx", lines: ["export function Nothing() {", "  return null;", "}", ""] },
+  {
+    path: "components/Keyed.tsx",
+    lines: [
+      'import { useState } from "react";',
+      'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+      "",
+      "function Item({ name }: { readonly name: string }) {",
+      "  const [count, setCount] = useState(0);",
+      '  return <button type="button" className="item" onClick={() => setCount(count + 1)}>{`${name}:${String(count)}`}</button>;',
+      "}",
+      "",
+      "export function Keyed() {",
+      "  const [reversed, setReversed] = useState(false);",
+      "  return (",
+      "    <>",
+      "      <Typewriter speed={0}>",
+      '        {(reversed ? ["B", "A"] : ["A", "B"]).map((name) => <Item key={name} name={name} />)}',
+      "      </Typewriter>",
+      '      <button type="button" className="reverse" onClick={() => setReversed(!reversed)}>Reverse</button>',
+      "    </>",
+      "  );",
+      "}",
+      "",
+    ],
+  },
+  {
+    path: "components/Growing.tsx",
+    lines: [
+      'import { useState } from "react";',
+      'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
+      "",
+      "export function Growing() {",
+      "  const [grown, setGrown] = useState(false);",
+      "  return (",
+      "    <>",
+      '      <Typewriter speed={10}>{grown ? "Status: ready to publish" : "Status: ready"}</Typewriter>',
+      '      <button type="button" className="grow" onClick={() => setGrown(true)}>Grow</button>',
+      "    </>",
+      "  );",
+      "}",
+      "",
+    ],
+  },
+  {
+    path: "components/Logo.tsx",
+    lines: [
+      "export function Logo() {",
+      '  return <svg width="160" height="40"><rect width="160" height="40" /></svg>;',
+      "}",
+      "",
+    ],
+  },
+];
+
+/** The deck's slides after its cover, in order. */
+const SLIDES: readonly Slide[] = [
+  // At 10 characters a second, each unit takes 100ms: "Hello " is 6, the <Tag> is 1, " again" is 6.
+  {
+    id: "stepped",
+    lines: [
+      'import { Tag } from "../components/Tag.tsx";',
+      "",
+      "# Stepped",
+      "",
+      "<Step>",
+      "<Typewriter speed={10}>Hello <Tag>world</Tag> again</Typewriter>",
+      "</Step>",
+      "",
+    ],
+  },
+  { id: "after", lines: ["# After", ""] },
+  { id: "opening", lines: ["# Opening", "", "<Typewriter speed={10}>Typed on open</Typewriter>", ""] },
+  // Two steps that each type a multi-line paragraph, with a line below that must never move.
+  {
+    id: "block",
+    lines: [
+      "# Block",
+      "",
+      "<Step>",
+      "<Typewriter speed={10}>",
+      "First line",
+      "second line",
+      "</Typewriter>",
+      "</Step>",
+      "<Step>",
+      "<Typewriter speed={10}>",
+      "Third line",
+      "</Typewriter>",
+      "</Step>",
+      "",
+      '<p className="below">Below</p>',
+      "",
+    ],
+  },
+  {
+    id: "texted",
+    lines: ["# Texted", "", "<Step>", '<Typewriter speed="10">Hello again</Typewriter>', "</Step>", ""],
+  },
+  // "Run " is 4 units, the <mark> holds 4 and " now" 4.
+  {
+    id: "marked",
+    lines: [
+      "# Marked",
+      "",
+      "<Step>",
+      "<Typewriter speed={10}>Run <mark>fast</mark> now</Typewriter>",
+      "</Step>",
+      "",
+    ],
+  },
+  // An unreached link must stay out of the tab order.
+  {
+    id: "linked",
+    lines: [
+      "# Linked",
+      "",
+      "<Step>",
+      '<Typewriter speed={10}>Read the <a href="#/after">details</a></Typewriter>',
+      "</Step>",
+      "",
+    ],
+  },
+  // "A" and "V" kern, and at 90px in a 124px column the pair only fits on one line while shaped together.
+  {
+    id: "kerning",
+    lines: [
+      "# Kerning",
+      "",
+      '<p style={{ width: "124px", fontFamily: \'"Times New Roman", "Liberation Serif", serif\', fontSize: "90px", fontKerning: "normal", overflowWrap: "anywhere" }}><Typewriter speed={10}>AV</Typewriter></p>',
+      "",
+      '<p className="below">Below</p>',
+      "",
+    ],
+  },
+  {
+    id: "ruled",
+    lines: ["# Ruled", "", "<Step>", "<Typewriter speed={10}>Hi<hr />there</Typewriter>", "</Step>", ""],
+  },
+  { id: "graphemes", lines: ["# Graphemes", "", '<Typewriter speed={10}>{"🇳"}{"🇴"}!</Typewriter>', ""] },
+  {
+    id: "headed",
+    lines: [
+      "# Headed",
+      "",
+      "<Step>",
+      "",
+      "## <Typewriter speed={10}>Typed heading</Typewriter>",
+      "",
+      "</Step>",
+      "",
+    ],
+  },
+  {
+    id: "still",
+    lines: [
+      "# Still",
+      "",
+      "<Typewriter speed={0}>Always present</Typewriter>",
+      "",
+      "<Typewriter speed={Infinity}>Also present</Typewriter>",
+      "",
+    ],
+  },
+  {
+    id: "styled",
+    lines: [
+      'import "../styled.css";',
+      "",
+      "# Styled",
+      "",
+      '<Typewriter speed={10}>Read the <mark className="highlight">highlight</mark>.</Typewriter>',
+      "",
+    ],
+  },
+  {
+    id: "dynamic",
+    lines: [
+      'import { SpeedControl } from "../components/SpeedControl.tsx";',
+      "",
+      "# Dynamic",
+      "",
+      "<SpeedControl />",
+      "",
+    ],
+  },
+  { id: "trailing", lines: ["# Trailing", "", '<Typewriter speed={10}>Hi{""}</Typewriter>', ""] },
+  {
+    id: "flexed",
+    lines: [
+      'import "../flexed.css";',
+      "",
+      "# Flexed",
+      "",
+      '<Typewriter className="flexed" speed={10}>ALPHABET<em className="witness">Next</em></Typewriter>',
+      "",
+    ],
+  },
+  {
+    id: "speeds",
+    lines: ['import { Speeds } from "../components/Speeds.tsx";', "", "# Speeds", "", "<Speeds />", ""],
+  },
+  { id: "bare", lines: ["# Bare", "", "<Typewriter speed>Whole on arrival</Typewriter>", ""] },
+  {
+    id: "symbolic",
+    lines: ["# Symbolic", "", '<Typewriter speed={Symbol("fast")}>Whole on arrival</Typewriter>', ""],
+  },
+  {
+    id: "visible",
+    lines: [
+      'import { Shown } from "../components/Shown.tsx";',
+      "",
+      "# Visible",
+      "",
+      '<Typewriter speed={10}>Wait <Shown /> <a href="#/after" className="host" style={{ visibility: "visible" }}>Go</a> <span className="kept" inert>kept</span></Typewriter>',
+      "",
+    ],
+  },
+  {
+    id: "centered",
+    lines: [
+      "# Centered",
+      "",
+      '<Typewriter speed={10}><p style={{ width: "480px", textAlign: "center" }}>Centered</p></Typewriter>',
+      "",
+    ],
+  },
+  { id: "rtl", lines: ["# RTL", "", '<p dir="rtl"><Typewriter speed={10}>שלום עולם</Typewriter></p>', ""] },
+  {
+    id: "nothing",
+    lines: [
+      'import { Nothing } from "../components/Nothing.tsx";',
+      "",
+      "# Nothing",
+      "",
+      "<Typewriter speed={10}>AB<Nothing />CD</Typewriter>",
+      "",
+    ],
+  },
+  {
+    id: "fragmented",
+    lines: ["# Fragmented", "", '<Typewriter speed={10}>{"🇳"}<>{"🇴"}</>!</Typewriter>', ""],
+  },
+  { id: "emptied", lines: ["# Emptied", "", "<Typewriter speed={10}>AB<></></Typewriter>", ""] },
+  {
+    id: "textarea",
+    lines: [
+      "# Textarea",
+      "",
+      "<Typewriter speed={10}>Type: <textarea>Default response</textarea></Typewriter>",
+      "",
+    ],
+  },
+  {
+    id: "drawn",
+    lines: [
+      "# Drawn",
+      "",
+      '<Typewriter speed={10}><svg width="300" height="100"><text x="0" y="60" fontSize="50">Text</text></svg></Typewriter>',
+      "",
+    ],
+  },
+  {
+    id: "keyed",
+    lines: ['import { Keyed } from "../components/Keyed.tsx";', "", "# Keyed", "", "<Keyed />", ""],
+  },
+  // A link inside an SVG that makes itself visible, which an HTML inert attribute on the SVG would not stop.
+  {
+    id: "diagram",
+    lines: [
+      "# Diagram",
+      "",
+      '<Typewriter speed={10}>Wait <svg width="200" height="100"><a className="diagram-link" href="#/after" visibility="visible"><text y="50">Details</text></a></svg></Typewriter>',
+      "",
+    ],
+  },
+  {
+    id: "growing",
+    lines: ['import { Growing } from "../components/Growing.tsx";', "", "# Growing", "", "<Growing />", ""],
+  },
+  // A column as narrow as its longest word, so the space between the words is a soft wrap.
+  {
+    id: "wrapped",
+    lines: [
+      "# Wrapped",
+      "",
+      '<p style={{ width: "min-content" }}><Typewriter speed={10}>Hello world</Typewriter></p>',
+      "",
+    ],
+  },
+  {
+    id: "logo",
+    lines: [
+      'import { Logo } from "../components/Logo.tsx";',
+      "",
+      "# Logo",
+      "",
+      "<Typewriter speed={10}><Logo /> Next</Typewriter>",
+      "",
+    ],
+  },
+  {
+    id: "drawn-rtl",
+    lines: [
+      "# Drawn RTL",
+      "",
+      '<p dir="rtl"><Typewriter speed={10}><svg width="160" height="40"><rect width="160" height="40" /></svg> التالي</Typewriter></p>',
+      "",
+    ],
+  },
+];
+
 describe("<Typewriter> in a built deck", () => {
   let browser: Browser | undefined;
   let closeServer: (() => Promise<void>) | undefined;
@@ -83,362 +470,16 @@ describe("<Typewriter> in a built deck", () => {
   beforeAll(async () => {
     deckDir = await mkdtemp(path.join(tmpdir(), "fuse-deck-typewriter-"));
     fuseDeck(deckDir, ["create", "."]);
-    for (const id of [
-      "stepped",
-      "after",
-      "opening",
-      "block",
-      "texted",
-      "marked",
-      "linked",
-      "kerning",
-      "ruled",
-      "graphemes",
-      "headed",
-      "still",
-      "styled",
-      "dynamic",
-      "trailing",
-      "flexed",
-      "speeds",
-      "bare",
-      "symbolic",
-      "visible",
-      "centered",
-      "rtl",
-      "nothing",
-      "fragmented",
-      "emptied",
-      "textarea",
-      "drawn",
-      "keyed",
-    ]) {
+    for (const { id } of SLIDES) {
       fuseDeck(deckDir, ["slides", "add", id, "--layout", "content"]);
     }
     await mkdir(path.join(deckDir, "components"), { recursive: true });
-    await writeFile(
-      path.join(deckDir, "components/Tag.tsx"),
-      [
-        'import type { ReactNode } from "react";',
-        "",
-        "export function Tag({ children }: { readonly children: ReactNode }) {",
-        '  return <span className="tag">{children}</span>;',
-        "}",
-        "",
-      ].join("\n")
-    );
-    // At 10 characters a second, each unit takes 100ms: "Hello " is 6, the <Tag> is 1, " again" is 6.
-    await writeFile(
-      path.join(deckDir, "slides/stepped.mdx"),
-      [
-        'import { Tag } from "../components/Tag.tsx";',
-        "",
-        "# Stepped",
-        "",
-        "<Step>",
-        "<Typewriter speed={10}>Hello <Tag>world</Tag> again</Typewriter>",
-        "</Step>",
-        "",
-      ].join("\n")
-    );
-    await writeFile(path.join(deckDir, "slides/after.mdx"), "# After\n");
-    await writeFile(
-      path.join(deckDir, "slides/opening.mdx"),
-      ["# Opening", "", "<Typewriter speed={10}>Typed on open</Typewriter>", ""].join("\n")
-    );
-
-    // Two steps that each type a multi-line paragraph, with a line below that must never move.
-    await writeFile(
-      path.join(deckDir, "slides/block.mdx"),
-      [
-        "# Block",
-        "",
-        "<Step>",
-        "<Typewriter speed={10}>",
-        "First line",
-        "second line",
-        "</Typewriter>",
-        "</Step>",
-        "<Step>",
-        "<Typewriter speed={10}>",
-        "Third line",
-        "</Typewriter>",
-        "</Step>",
-        "",
-        '<p className="below">Below</p>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/texted.mdx"),
-      ["# Texted", "", "<Step>", '<Typewriter speed="10">Hello again</Typewriter>', "</Step>", ""].join("\n")
-    );
-
-    // "Run " is 4 units, the <mark> holds 4 and " now" 4.
-    await writeFile(
-      path.join(deckDir, "slides/marked.mdx"),
-      [
-        "# Marked",
-        "",
-        "<Step>",
-        "<Typewriter speed={10}>Run <mark>fast</mark> now</Typewriter>",
-        "</Step>",
-        "",
-      ].join("\n")
-    );
-
-    // An unreached link must stay out of the tab order.
-    await writeFile(
-      path.join(deckDir, "slides/linked.mdx"),
-      [
-        "# Linked",
-        "",
-        "<Step>",
-        '<Typewriter speed={10}>Read the <a href="#/after">details</a></Typewriter>',
-        "</Step>",
-        "",
-      ].join("\n")
-    );
-    // "A" and "V" kern, and at 90px in a 124px column the pair only fits on one line while shaped together.
-    await writeFile(
-      path.join(deckDir, "slides/kerning.mdx"),
-      [
-        "# Kerning",
-        "",
-        '<p style={{ width: "124px", fontFamily: \'"Times New Roman", "Liberation Serif", serif\', fontSize: "90px", fontKerning: "normal", overflowWrap: "anywhere" }}><Typewriter speed={10}>AV</Typewriter></p>',
-        "",
-        '<p className="below">Below</p>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/ruled.mdx"),
-      ["# Ruled", "", "<Step>", "<Typewriter speed={10}>Hi<hr />there</Typewriter>", "</Step>", ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/graphemes.mdx"),
-      ["# Graphemes", "", '<Typewriter speed={10}>{"🇳"}{"🇴"}!</Typewriter>', ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/headed.mdx"),
-      [
-        "# Headed",
-        "",
-        "<Step>",
-        "",
-        "## <Typewriter speed={10}>Typed heading</Typewriter>",
-        "",
-        "</Step>",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/still.mdx"),
-      [
-        "# Still",
-        "",
-        "<Typewriter speed={0}>Always present</Typewriter>",
-        "",
-        "<Typewriter speed={Infinity}>Also present</Typewriter>",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "styled.css"),
-      ".highlight { background-color: rgb(255, 0, 0); }\n.highlight[data-typewriter] { background-color: transparent; }\n"
-    );
-    await writeFile(
-      path.join(deckDir, "slides/styled.mdx"),
-      [
-        'import "../styled.css";',
-        "",
-        "# Styled",
-        "",
-        '<Typewriter speed={10}>Read the <mark className="highlight">highlight</mark>.</Typewriter>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "components/SpeedControl.tsx"),
-      [
-        'import { useState } from "react";',
-        'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
-        "",
-        "export function SpeedControl() {",
-        "  const [speed, setSpeed] = useState(10);",
-        "  return (",
-        "    <>",
-        "      <Typewriter speed={speed}>AB</Typewriter>",
-        '      <button type="button" className="faster" onClick={() => setSpeed(20)}>Faster</button>',
-        "    </>",
-        "  );",
-        "}",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/dynamic.mdx"),
-      [
-        'import { SpeedControl } from "../components/SpeedControl.tsx";',
-        "",
-        "# Dynamic",
-        "",
-        "<SpeedControl />",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/trailing.mdx"),
-      ["# Trailing", "", '<Typewriter speed={10}>Hi{""}</Typewriter>', ""].join("\n")
-    );
-
-    await writeFile(path.join(deckDir, "flexed.css"), ".flexed { display: flex; gap: 40px; }\n");
-    await writeFile(
-      path.join(deckDir, "slides/flexed.mdx"),
-      [
-        'import "../flexed.css";',
-        "",
-        "# Flexed",
-        "",
-        '<Typewriter className="flexed" speed={10}>ALPHABET<em className="witness">Next</em></Typewriter>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "components/Speeds.tsx"),
-      [
-        'import { useState } from "react";',
-        'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
-        "",
-        "export function Speeds() {",
-        "  const [speed, setSpeed] = useState(10);",
-        "  return (",
-        "    <>",
-        "      <Typewriter speed={speed}>ABCDEFGHIJ</Typewriter>",
-        '      <button type="button" className="faster" onClick={() => setSpeed(20)}>Faster</button>',
-        '      <button type="button" className="stop" onClick={() => setSpeed(0)}>Stop</button>',
-        '      <button type="button" className="slower" onClick={() => setSpeed(10)}>Slower</button>',
-        "    </>",
-        "  );",
-        "}",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/speeds.mdx"),
-      ['import { Speeds } from "../components/Speeds.tsx";', "", "# Speeds", "", "<Speeds />", ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/bare.mdx"),
-      ["# Bare", "", "<Typewriter speed>Whole on arrival</Typewriter>", ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/symbolic.mdx"),
-      ["# Symbolic", "", '<Typewriter speed={Symbol("fast")}>Whole on arrival</Typewriter>', ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "components/Shown.tsx"),
-      [
-        "export function Shown() {",
-        '  return <a href="#/after" className="shown" style={{ visibility: "visible" }}>Shown</a>;',
-        "}",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/visible.mdx"),
-      [
-        'import { Shown } from "../components/Shown.tsx";',
-        "",
-        "# Visible",
-        "",
-        '<Typewriter speed={10}>Wait <Shown /> <a href="#/after" className="host" style={{ visibility: "visible" }}>Go</a> <span className="kept" inert>kept</span></Typewriter>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/centered.mdx"),
-      [
-        "# Centered",
-        "",
-        '<Typewriter speed={10}><p style={{ width: "480px", textAlign: "center" }}>Centered</p></Typewriter>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/rtl.mdx"),
-      ["# RTL", "", '<p dir="rtl"><Typewriter speed={10}>שלום עולם</Typewriter></p>', ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "components/Nothing.tsx"),
-      "export function Nothing() {\n  return null;\n}\n"
-    );
-    await writeFile(
-      path.join(deckDir, "slides/nothing.mdx"),
-      [
-        'import { Nothing } from "../components/Nothing.tsx";',
-        "",
-        "# Nothing",
-        "",
-        "<Typewriter speed={10}>AB<Nothing />CD</Typewriter>",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/fragmented.mdx"),
-      ["# Fragmented", "", '<Typewriter speed={10}>{"🇳"}<>{"🇴"}</>!</Typewriter>', ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/emptied.mdx"),
-      ["# Emptied", "", "<Typewriter speed={10}>AB<></></Typewriter>", ""].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/textarea.mdx"),
-      [
-        "# Textarea",
-        "",
-        "<Typewriter speed={10}>Type: <textarea>Default response</textarea></Typewriter>",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/drawn.mdx"),
-      [
-        "# Drawn",
-        "",
-        '<Typewriter speed={10}><svg width="300" height="100"><text x="0" y="60" fontSize="50">Text</text></svg></Typewriter>',
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "components/Keyed.tsx"),
-      [
-        'import { useState } from "react";',
-        'import { Typewriter } from "@elmeragroup/fuse-deck/components";',
-        "",
-        "function Item({ name }: { readonly name: string }) {",
-        "  const [count, setCount] = useState(0);",
-        '  return <button type="button" className="item" onClick={() => setCount(count + 1)}>{`${name}:${String(count)}`}</button>;',
-        "}",
-        "",
-        "export function Keyed() {",
-        "  const [reversed, setReversed] = useState(false);",
-        "  return (",
-        "    <>",
-        "      <Typewriter speed={0}>",
-        '        {(reversed ? ["B", "A"] : ["A", "B"]).map((name) => <Item key={name} name={name} />)}',
-        "      </Typewriter>",
-        '      <button type="button" className="reverse" onClick={() => setReversed(!reversed)}>Reverse</button>',
-        "    </>",
-        "  );",
-        "}",
-        "",
-      ].join("\n")
-    );
-    await writeFile(
-      path.join(deckDir, "slides/keyed.mdx"),
-      ['import { Keyed } from "../components/Keyed.tsx";', "", "# Keyed", "", "<Keyed />", ""].join("\n")
-    );
+    await Promise.all([
+      ...FILES.map(({ path: file, lines }) => writeFile(path.join(deckDir, file), lines.join("\n"))),
+      ...SLIDES.map(({ id, lines }) =>
+        writeFile(path.join(deckDir, "slides", `${id}.mdx`), lines.join("\n"))
+      ),
+    ]);
 
     fuseDeck(deckDir, ["check", "--json"]);
     fuseDeck(deckDir, ["build", "--json"]);
@@ -1060,5 +1101,120 @@ describe("<Typewriter> in a built deck", () => {
     await items.first().filter({ hasText: "B:" }).waitFor({ state: "attached" });
     expect(await items.allTextContents()).toEqual(["B:0", "A:1"]);
     await page.close();
+  });
+
+  it("keeps a link inside an unreached SVG out of the tab order and keeps the SVG mounted as it is reached", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/diagram`);
+    const typewriter = page.locator(".deck-typewriter");
+    const svg = typewriter.locator("svg");
+    await svg.waitFor({ state: "attached" });
+    const handle = await svg.elementHandle();
+    await page.clock.runFor(150);
+    expect(await typewriter.getAttribute("data-typing")).toBe("");
+    expect(await svg.getAttribute("data-typewriter")).toBe("untyped");
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".deck-typewriter") ?? null)).toBeNull();
+
+    await page.clock.runFor(1_000);
+    expect(await typewriter.getAttribute("data-typing")).toBeNull();
+    expect(await svg.getAttribute("data-typewriter")).toBeNull();
+    expect(await handle.evaluate((element) => element.isConnected)).toBe(true);
+    // Once reached, the link takes focus again.
+    const focused = await typewriter.locator(".diagram-link").evaluate((element) => {
+      if (element instanceof SVGElement) {
+        element.focus();
+      }
+      return document.activeElement === element;
+    });
+    expect(focused).toBe(true);
+    await page.close();
+  });
+
+  it("keeps the typed prefix when the text grows while it types", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/growing`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.waitFor({ state: "attached" });
+    await page.clock.runFor(350);
+    expect(await shownText(typewriter)).toBe("Sta");
+    await click(page.locator(".grow"));
+    await typewriter.filter({ hasText: "to publish" }).waitFor({ state: "attached" });
+    await page.clock.runFor(100);
+    expect(await shownText(typewriter)).toBe("Stat");
+    await page.clock.runFor(3_000);
+    expect(await shownText(typewriter)).toBe("Status: ready to publish");
+    expect(await typewriter.getAttribute("data-typing")).toBeNull();
+    await page.close();
+  });
+
+  it("puts the caret on the next line's first character when the cut is a space at a soft wrap", async () => {
+    const page = await openPage();
+    await pauseClock(page);
+    await page.goto(`${site}#/wrapped`);
+    const typewriter = page.locator(".deck-typewriter");
+    await typewriter.locator(".deck-typewriter-caret").waitFor({ state: "attached" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.clock.runFor(550);
+    expect(await shownText(typewriter)).toBe("Hello");
+    const geometry = await typewriter.evaluate((element) => {
+      const shown = element.firstChild;
+      const rest = element.querySelector(".deck-typewriter-rest")?.firstChild;
+      const caret = element.querySelector(".deck-typewriter-caret");
+      if (shown === null || rest === null || rest === undefined || !(caret instanceof HTMLElement)) {
+        return null;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const hello = range.getBoundingClientRect();
+      range.setStart(rest, 1);
+      range.collapse(true);
+      const world = range.getBoundingClientRect();
+      const box = caret.getBoundingClientRect();
+      return {
+        hello: hello.bottom,
+        world: world.top,
+        cut: world.left,
+        hidden: caret.hidden,
+        caret: box.left,
+        middle: (box.top + box.bottom) / 2,
+        line: world.bottom,
+      };
+    });
+    if (geometry === null) {
+      throw new Error("The fixture expects a typed prefix, an untyped rest and a caret.");
+    }
+    // The fixture's precondition: "world" wraps below "Hello".
+    expect(geometry.world).toBeGreaterThanOrEqual(geometry.hello - 1);
+    expect(geometry.hidden).toBe(false);
+    expect(Math.abs(geometry.caret - geometry.cut)).toBeLessThan(1);
+    expect(geometry.middle).toBeGreaterThan(geometry.world);
+    expect(geometry.middle).toBeLessThan(geometry.line);
+    await page.close();
+  });
+
+  it("puts the caret at the inline start of an unreached component's SVG and of an SVG in right-to-left text", async () => {
+    for (const { id, edge } of [
+      { id: "drawn-rtl", edge: "right" },
+      { id: "logo", edge: "left" },
+    ] as const) {
+      const page = await openPage();
+      await pauseClock(page);
+      await page.goto(`${site}#/${id}`);
+      const typewriter = page.locator(".deck-typewriter");
+      await typewriter.locator(".deck-typewriter-caret").waitFor({ state: "attached" });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const { caret, start } = await typewriter.evaluate((element, side) => {
+        const drawing = element.querySelector("svg")?.getBoundingClientRect();
+        return {
+          caret: element.querySelector(".deck-typewriter-caret")?.getBoundingClientRect().left ?? Number.NaN,
+          start: drawing?.[side] ?? Number.NaN,
+        };
+      }, edge);
+      expect(Math.abs(caret - start), id).toBeLessThan(1);
+      await page.close();
+    }
   });
 });

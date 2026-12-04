@@ -85,10 +85,15 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
     }
   }, [cue, ordinal, visible, perSecond]);
 
-  // A pass keeps the rate it started with, so a new speed applies from the next pass.
+  // A pass keeps the rate and the start it began with, so a new speed applies from the next pass and
+  // text that grows while it types keeps its typed prefix. The frames read the latest length.
   const run = progress._tag === "Typing" ? progress : null;
   const runCue = run?.cue ?? null;
   const runRate = run?.perSecond ?? null;
+  const latestTotal = useRef(total);
+  useLayoutEffect(() => {
+    latestTotal.current = total;
+  }, [total]);
   useEffect(() => {
     if (runCue === null || runRate === null) {
       return undefined;
@@ -98,18 +103,19 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
     const tick = (now: number) => {
       start ??= now;
       const typed = Math.floor(((now - start) * runRate) / 1000);
+      const length = latestTotal.current;
       // A frame already queued when a key press finished the text, or a newer reveal restarted it,
       // belongs to an old pass, so it leaves the progress alone. The last unit ends the pass.
       setProgress((previous) => {
         if (previous._tag !== "Typing" || previous.cue !== runCue) {
           return previous;
         }
-        if (typed >= total) {
+        if (typed >= length) {
           return WHOLE;
         }
         return previous.typed === typed ? previous : { ...previous, typed };
       });
-      if (typed < total) {
+      if (typed < length) {
         frame = requestAnimationFrame(tick);
       }
     };
@@ -117,7 +123,7 @@ export function Typewriter({ speed = DEFAULT_SPEED, className, children }: Typew
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [runCue, runRate, total]);
+  }, [runCue, runRate]);
 
   const shown = progress._tag === "Typing" && perSecond !== null ? progress.typed : total;
   const typing = shown < total;
@@ -197,7 +203,7 @@ function placeCaret(root: HTMLElement, caret: HTMLElement): void {
   if (found === null) {
     return;
   }
-  const { cut, target } = found;
+  const { cut, target, start } = found;
   const { color, fontSize } = getComputedStyle(cut.parentElement ?? root);
   caret.style.color = color;
   caret.style.fontSize = fontSize;
@@ -211,33 +217,64 @@ function placeCaret(root: HTMLElement, caret: HTMLElement): void {
   // Centre the caret on the cut's line; a cut taller than two carets, such as a block, takes its top.
   const middle =
     target.height <= from.height * 2 ? target.top + target.height / 2 : target.top + from.height / 2;
-  const x = (target.left - from.left) / scale;
+  const x = (start - from.left) / scale;
   const y = (middle - from.height / 2 - from.top) / scale;
   caret.style.translate = `${String(x)}px ${String(y)}px`;
 }
 
+/** Where a cut starts: its first box, and the inline-start edge of that box on screen. */
+type Cut = { readonly cut: Element; readonly target: DOMRect; readonly start: number };
+
 /**
  * The first untyped piece of this typewriter that has a box, and where it starts. Untyped text is
- * measured at the logical start of its first character, which respects direction and alignment; an
- * element or a component's wrapper is measured whole. A piece with no box, such as a component that
- * renders nothing, is skipped.
+ * measured at the logical start of its first character that has a box, which respects direction
+ * and alignment and steps past a space collapsed at a soft wrap. An element is measured by its
+ * first box, and a wrapper with no box of its own by its first descendant that has one, at its
+ * inline-start edge. A piece with no box, such as a component that renders nothing, is skipped.
  */
-function cutOf(root: HTMLElement): { readonly cut: Element; readonly target: DOMRect } | null {
-  const range = document.createRange();
+function cutOf(root: HTMLElement): Cut | null {
   for (const cut of root.querySelectorAll("[data-typewriter-pending]")) {
     if (cut.parentElement?.closest(".deck-typewriter") !== root) {
       continue;
     }
     const text = cut.classList.contains("deck-typewriter-rest") ? cut.firstChild : null;
-    if (text === null) {
-      range.selectNode(cut);
-    } else {
-      range.setStart(text, 0);
-      range.collapse(true);
+    const target = text instanceof Text ? textStart(text) : firstBox(cut);
+    if (target !== null) {
+      const start =
+        text instanceof Text || getComputedStyle(cut).direction !== "rtl" ? target.left : target.right;
+      return { cut, target, start };
     }
-    const target = range.getClientRects()[0];
-    if (target !== undefined) {
-      return { cut, target };
+  }
+  return null;
+}
+
+/** The collapsed box at the start of the first character of `text` that has one. */
+function textStart(text: Text): DOMRect | null {
+  const range = document.createRange();
+  for (let offset = 0; offset < text.length; offset += 1) {
+    range.setStart(text, offset);
+    range.collapse(true);
+    const box = range.getClientRects()[0];
+    if (box !== undefined) {
+      return box;
+    }
+  }
+  return null;
+}
+
+/**
+ * The first box of `node`: an element's own first box, or, for one with none, such as a
+ * `display: contents` wrapper, the first box of its descendants in document order.
+ */
+function firstBox(node: Element): DOMRect | null {
+  const own = node.getClientRects()[0];
+  if (own !== undefined) {
+    return own;
+  }
+  for (const child of node.childNodes) {
+    const box = child instanceof Element ? firstBox(child) : child instanceof Text ? textStart(child) : null;
+    if (box !== null) {
+      return box;
     }
   }
   return null;
@@ -266,7 +303,12 @@ type ElementProps = {
 type Piece = { readonly key: string | null } & (
   | { readonly _tag: "Text"; readonly graphemes: readonly string[] }
   | { readonly _tag: "Atom"; readonly node: ReactNode }
-  | { readonly _tag: "Opaque"; readonly element: ReactElement<ElementProps> }
+  | {
+      readonly _tag: "Opaque";
+      readonly element: ReactElement<ElementProps>;
+      /** An SVG or MathML element, which takes `inert` from an HTML wrapper. */
+      readonly foreign: boolean;
+    }
   | {
       readonly _tag: "Element";
       readonly element: ReactElement<ElementProps>;
@@ -290,6 +332,9 @@ const OPAQUE = new Set([
   "style",
   "template",
 ]);
+
+/** Opaque elements outside the HTML namespace, which ignore the HTML `inert` attribute. */
+const FOREIGN = new Set(["svg", "math"]);
 
 /** What MDX may pass as a child or an attribute, since it does not check a component's prop types. */
 type AttributeValue = ReactNode | symbol;
@@ -346,7 +391,7 @@ function parsePiece({ key, node }: Keyed): Piece {
   }
   const pieces = OPAQUE.has(node.type) ? [] : parsePieces(node.props.children);
   return pieces.length === 0
-    ? { key, _tag: "Opaque", element: node }
+    ? { key, _tag: "Opaque", element: node, foreign: FOREIGN.has(node.type) }
     : { key, _tag: "Element", element: node, pieces, units: unitsIn(pieces) };
 }
 
@@ -424,13 +469,24 @@ function typedPrefix(pieces: readonly Piece[], budget: number): ReactNode {
         // No children argument, so the element keeps its own, and a void element such as <img> none.
         const reached = left > 0;
         left -= reached ? 1 : 0;
-        return reached
-          ? piece.element
-          : cloneElement(piece.element, {
-              "data-typewriter": "untyped",
-              "data-typewriter-pending": "",
-              inert: true,
-            });
+        if (!piece.foreign) {
+          return reached
+            ? piece.element
+            : cloneElement(piece.element, {
+                "data-typewriter": "untyped",
+                "data-typewriter-pending": "",
+                inert: true,
+              });
+        }
+        // `inert` is an HTML attribute, so an SVG or MathML element takes it from a wrapper that every
+        // state renders, so the element never remounts.
+        return (
+          <span className="deck-typewriter-atom" inert={!reached}>
+            {reached
+              ? piece.element
+              : cloneElement(piece.element, { "data-typewriter": "untyped", "data-typewriter-pending": "" })}
+          </span>
+        );
       }
       case "Element": {
         const reached = left;
