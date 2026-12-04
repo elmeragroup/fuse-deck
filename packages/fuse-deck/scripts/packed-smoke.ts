@@ -142,6 +142,7 @@ const TYPED_CONSUMER = `import {
   Metrics,
   SpotlightCard,
   Step,
+  Typewriter,
 } from "@elmeragroup/fuse-deck/components";
 import type {
   BentoCursor,
@@ -150,6 +151,7 @@ import type {
   ElmeraCoverTaglineProps,
   MetricProps,
   MetricsProps,
+  TypewriterProps,
 } from "@elmeragroup/fuse-deck/components";
 
 const cursor: BentoCursor = { x: 180, y: 120, pressed: true };
@@ -157,6 +159,7 @@ const layout: BentoProps = { columns: 3, rows: 2, gap: 24, spotlight: true, curs
 const band: MetricsProps = { columns: 4, dividers: true, size: "default", align: "start" };
 const item: MetricProps = { value: "94", label: "Components", detail: "Forms and charts" };
 const cover: ElmeraCoverProps = { background: "ghost-fiber" };
+const typing: TypewriterProps = { speed: 40 };
 const taglineProps: ElmeraCoverTaglineProps = {
   render: <a href="https://fuse.elmeragroup.no/" target="_blank" rel="noreferrer" />,
 };
@@ -172,7 +175,9 @@ export function Demo() {
       </Metrics>
       <Bento {...layout}>
         <SpotlightCard colSpan={2} title="Typed" description="Through exports">
-          <Step index="1">Revealed</Step>
+          <Step index="1">
+            <Typewriter {...typing}>Revealed</Typewriter>
+          </Step>
         </SpotlightCard>
       </Bento>
     </>

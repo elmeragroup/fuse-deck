@@ -110,6 +110,12 @@ export const COMPONENTS: readonly DeckComponent[] = [
     summary:
       "Displays one headline figure with tabular numerals and optical display tracking, paired with an optional label and muted detail line. Works inside <Metrics>, <SpotlightCard>, <Split> or standalone. Optional size is compact, default or hero; optional align is start or center.",
   },
+  {
+    name: "Typewriter",
+    usage: "<Step><Typewriter>Typed when this step is revealed</Typewriter></Step>",
+    summary:
+      'Types its text one character at a time when its <Step> is revealed, or when the slide opens for one outside any <Step>, so a long passage can be paced one key press at a time. A key press while it types finishes it, and reaching the slide from a later one shows the text whole. Text and plain HTML type a character at a time; a component, such as a Fuse Badge, appears whole when the typing reaches it. A plain HTML element carries data-typewriter="typing" while its text types, so a slide can style a highlight to land when its word is complete. The untyped rest keeps its place, so nothing reflows. Optional speed is characters per second, defaulting to 60.',
+  },
 ];
 
 /**

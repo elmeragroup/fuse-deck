@@ -395,7 +395,7 @@ describe("fuse-deck --json", () => {
     expect(oneDocument(fuseDeck(deck, ["check", "--json"]), Tagged)._tag).toBe("DeckChecked");
   });
 
-  it("describes <Bento>, <SpotlightCard>, <Metrics> and <Metric> with their usages", () => {
+  it("describes <Bento>, <SpotlightCard>, <Metrics>, <Metric> and <Typewriter> with their usages", () => {
     const deck = createDeck();
     const vocabulary = Schema.decodeSync(
       Schema.fromJsonString(
@@ -405,7 +405,7 @@ describe("fuse-deck --json", () => {
       )
     )(fuseDeck(deck, ["describe", "--json"]).stdout);
     const usages = vocabulary.components
-      .filter(({ name }) => ["Bento", "SpotlightCard", "Metrics", "Metric"].includes(name))
+      .filter(({ name }) => ["Bento", "SpotlightCard", "Metrics", "Metric", "Typewriter"].includes(name))
       .map(({ name, usage }) => ({ name, usage }));
     expect(usages).toEqual([
       { name: "Bento", usage: "<Bento columns={4} rows={3}><SpotlightCard>…</SpotlightCard></Bento>" },
@@ -418,6 +418,7 @@ describe("fuse-deck --json", () => {
         name: "Metric",
         usage: '<Metric value="94" label="Components" detail="Forms, tables, dialogs and charts" />',
       },
+      { name: "Typewriter", usage: "<Step><Typewriter>Typed when this step is revealed</Typewriter></Step>" },
     ]);
   });
 

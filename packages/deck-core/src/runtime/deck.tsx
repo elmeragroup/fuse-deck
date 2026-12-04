@@ -22,6 +22,7 @@ import type { Position } from "./position.ts";
 import { SlideBackdrop } from "./slide-backdrop.tsx";
 import { Split } from "./split.tsx";
 import { RevealedSteps, Step } from "./step.tsx";
+import { Typewriter } from "./typewriter.tsx";
 import { Video } from "./video.tsx";
 
 /** The components every slide gets without an import. */
@@ -35,6 +36,7 @@ const MDX_COMPONENTS = {
   SpotlightCard,
   Metrics,
   Metric,
+  Typewriter,
 } satisfies MdxComponents;
 
 /** A slide, loaded. */
