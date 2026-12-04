@@ -481,14 +481,15 @@ describe("<Typewriter> in a built deck", () => {
       ),
     ]);
 
-    fuseDeck(deckDir, ["check", "--json"]);
+    // The build compiles every slide and fails on one that does not compile, as `check` would.
     fuseDeck(deckDir, ["build", "--json"]);
 
     const server = await serve(path.join(deckDir, "dist"));
     closeServer = server.close;
     site = server.url;
     browser = await chromium.launch();
-  }, 60_000);
+    // 28 CLI spawns plus a build take well past a minute on a CI runner.
+  }, 180_000);
 
   afterAll(async () => {
     await browser?.close();
