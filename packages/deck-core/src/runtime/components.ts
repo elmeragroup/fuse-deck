@@ -22,5 +22,7 @@ export { Split } from "./split.tsx";
 export type { SplitAlign, SplitProps, SplitRatio } from "./split.tsx";
 export { Step } from "./step.tsx";
 export type { StepProps } from "./step.tsx";
+export { Typewriter } from "./typewriter.tsx";
+export type { TypewriterProps } from "./typewriter.tsx";
 export { Video } from "./video.tsx";
 export type { VideoProps } from "./video.tsx";

@@ -83,6 +83,23 @@ export function moveTo(position: Position, move: Move, slides: readonly Navigabl
 }
 
 /**
+ * Whether going from one position to another reveals exactly the next thing going forward: the
+ * next step on the same slide, the next slide at its first step, or, for `first`, the first slide
+ * from another one. A move that stays put, goes back or jumps further reveals nothing new.
+ *
+ * @param from - Where the deck was.
+ * @param to - Where the move goes.
+ * @param move - The keyboard move, or null for a request that names a position.
+ * @returns Whether the move reveals the next thing.
+ */
+export function revealsNext(from: Position, to: Position, move: Move | null): boolean {
+  if (to.slide === from.slide) {
+    return to.step === from.step + 1;
+  }
+  return to.step === 0 && (to.slide === from.slide + 1 || move === "first");
+}
+
+/**
  * The move a key asks for, or none for a key the deck leaves alone.
  *
  * @param event - The key and its modifiers.

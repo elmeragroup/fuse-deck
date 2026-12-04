@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fromHash, moveForKey, moveTo, toHash } from "../src/runtime/position.ts";
+import { fromHash, moveForKey, moveTo, revealsNext, toHash } from "../src/runtime/position.ts";
 import type { Move, Position } from "../src/runtime/position.ts";
 
 /** cover has no steps, intro three, outro none. */
@@ -25,6 +25,28 @@ describe("moveTo", () => {
   ])("$move from $from.slide/$from.step goes to $to.slide/$to.step", ({ from, move, to }) => {
     expect(moveTo(from, move, SLIDES)).toEqual(to);
   });
+});
+
+describe("revealsNext", () => {
+  it.each<{ from: Position; to: Position; move: Move | null; reveals: boolean }>([
+    { from: { slide: 1, step: 0 }, to: { slide: 1, step: 1 }, move: "next", reveals: true },
+    { from: { slide: 0, step: 0 }, to: { slide: 1, step: 0 }, move: "next", reveals: true },
+    { from: { slide: 2, step: 0 }, to: { slide: 0, step: 0 }, move: "first", reveals: true },
+    { from: { slide: 1, step: 1 }, to: { slide: 1, step: 2 }, move: null, reveals: true },
+    { from: { slide: 1, step: 0 }, to: { slide: 0, step: 0 }, move: "previous", reveals: false },
+    { from: { slide: 1, step: 2 }, to: { slide: 1, step: 1 }, move: "previous", reveals: false },
+    { from: { slide: 2, step: 0 }, to: { slide: 2, step: 0 }, move: "next", reveals: false },
+    { from: { slide: 0, step: 0 }, to: { slide: 0, step: 0 }, move: "first", reveals: false },
+    { from: { slide: 1, step: 2 }, to: { slide: 1, step: 0 }, move: "first", reveals: false },
+    { from: { slide: 1, step: 0 }, to: { slide: 1, step: 2 }, move: null, reveals: false },
+    { from: { slide: 0, step: 0 }, to: { slide: 2, step: 0 }, move: "last", reveals: false },
+    { from: { slide: 1, step: 0 }, to: { slide: 0, step: 0 }, move: null, reveals: false },
+  ])(
+    "$move from $from.slide/$from.step to $to.slide/$to.step reveals the next thing: $reveals",
+    ({ from, to, move, reveals }) => {
+      expect(revealsNext(from, to, move)).toBe(reveals);
+    }
+  );
 });
 
 describe("fromHash and toHash", () => {
