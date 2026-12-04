@@ -17,11 +17,12 @@ import { LAYOUTS } from "./layouts.tsx";
 import type { ManifestEmbedder, MdxComponents } from "./manifest.ts";
 import { Metric, Metrics } from "./metrics.tsx";
 import { Morph } from "./morph.tsx";
-import { fromHash, moveForKey, moveTo, toHash } from "./position.ts";
-import type { Position } from "./position.ts";
+import { fromHash, moveForKey, moveTo, revealsNext, toHash } from "./position.ts";
+import type { Move, Position } from "./position.ts";
 import { SlideBackdrop } from "./slide-backdrop.tsx";
 import { Split } from "./split.tsx";
-import { RevealedSteps, Step } from "./step.tsx";
+import { RevealCues, RevealedSteps, Step } from "./step.tsx";
+import type { RevealCue } from "./step.tsx";
 import { Typewriter } from "./typewriter.tsx";
 import { Video } from "./video.tsx";
 
@@ -81,12 +82,20 @@ export function Deck({ deck }: { readonly deck: LoadedDeck }) {
     readonly source: Source;
     /** The studio request this position answers, or null for a move of the user's or the address's. */
     readonly requestId: string | null;
-  }>(() => ({
-    position: fromHash(location.hash, deck.slides),
-    source: "address",
-    requestId: null,
-  }));
+    /** What the move revealed, which `<Typewriter>` plays. The first load at step 0 cues the slide. */
+    readonly cue: RevealCue | null;
+  }>(() => {
+    const first = fromHash(location.hash, deck.slides);
+    return {
+      position: first,
+      source: "address",
+      requestId: null,
+      cue: first.step === 0 ? { id: 0, step: 0 } : null,
+    };
+  });
   const { position } = current;
+  // The id the next reveal cue takes.
+  const nextCue = useRef(1);
   // The position the latest key press asked for, which a pending transition has not committed yet.
   const target = useRef(position);
   const committed = useRef(position);
@@ -106,13 +115,23 @@ export function Deck({ deck }: { readonly deck: LoadedDeck }) {
   }, [deck.embedder, position, deck.slides, requestId]);
 
   useEffect(() => {
-    const go = (next: Position, source: Source, requestId: string | null = null) => {
+    const go = (
+      next: Position,
+      source: Source,
+      requestId: string | null = null,
+      move: Move | null = null
+    ) => {
+      const from = target.current;
       target.current = next;
+      // Only a move through the deck cues a reveal; an address jump shows what it lands on whole.
+      const reveals = source === "navigation" && revealsNext(from, next, move);
+      const cue = reveals ? { id: nextCue.current, step: next.step } : null;
+      nextCue.current += reveals ? 1 : 0;
       if (next.slide === committed.current.slide) {
-        setCurrent({ position: next, source, requestId });
+        setCurrent({ position: next, source, requestId, cue });
       } else {
         startTransition(() => {
-          setCurrent({ position: next, source, requestId });
+          setCurrent({ position: next, source, requestId, cue });
         });
       }
     };
@@ -128,7 +147,7 @@ export function Deck({ deck }: { readonly deck: LoadedDeck }) {
       const move = moveForKey(event);
       if (move !== null) {
         event.preventDefault();
-        go(moveTo(target.current, move, deck.slides), "navigation");
+        go(moveTo(target.current, move, deck.slides), "navigation", null, move);
       }
     };
     const onPopState = () => {
@@ -207,9 +226,11 @@ export function Deck({ deck }: { readonly deck: LoadedDeck }) {
             aria-label={slide.title ?? `Slide ${String(position.slide + 1)}`}>
             <SlideBackdrop>
               <RevealedSteps value={position.step}>
-                <Layout>
-                  <Content components={MDX_COMPONENTS} />
-                </Layout>
+                <RevealCues value={current.cue}>
+                  <Layout>
+                    <Content components={MDX_COMPONENTS} />
+                  </Layout>
+                </RevealCues>
               </RevealedSteps>
             </SlideBackdrop>
           </section>

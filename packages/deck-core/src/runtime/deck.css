@@ -864,38 +864,44 @@ span.deck-step {
 }
 
 /*
- * <Typewriter>: the untyped rest keeps its place, hidden, so the text never reflows. The caret is
- * out of flow, so it adds no line and no wrap opportunity: a word being typed never jumps to the
- * next line. Typing is the step's entrance, so the step only fades and does not also travel or
- * blur. The whole text sits in a visually hidden copy that screen readers read.
+ * <Typewriter>: the untyped rest keeps its place, hidden, so the text never reflows, and hidden
+ * content takes no focus and assistive technology skips it. The caret is out of flow after the
+ * text, placed on the cut by script, so it never splits a run of text and changes its wrapping.
+ * Typing is the step's entrance, so the step only fades and does not also travel or blur.
  */
+.deck-typewriter {
+  position: relative;
+}
+
 .deck-typewriter-pending {
   visibility: hidden;
 }
 
-/*
- * An element the typing has not reached hides whole, its background and border included, so a
- * highlight never shows ahead of its text. The caret stays visible when it sits at its start.
- */
+/* An atom's wrapper adds no box, so a component lays out the same hidden or typed. */
+.deck-typewriter-atom {
+  display: contents;
+}
+
+/* An element the typing has not reached hides whole, its background and border included. */
 [data-typewriter="untyped"] {
   visibility: hidden;
 }
 
 .deck-typewriter-caret {
-  visibility: visible;
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   width: 0.08em;
   height: 1.15em;
-  margin-block-start: calc((1lh - 1.15em) / 2);
   background: currentColor;
+  pointer-events: none;
 }
 
-.deck-step:has(> .deck-typewriter):not([data-revealed]) {
+.deck-step:has(.deck-typewriter):not([data-revealed]) {
   translate: none;
   filter: none;
 }
 
-.deck-typewriter-text,
 .deck-live {
   position: absolute;
   width: 1px;
